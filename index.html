@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MarioApP Air Battle</title>
+
+<style>
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+body{
+    overflow:hidden;
+    font-family:Arial,sans-serif;
+    background:black;
+    touch-action:none;
+}
+
+canvas{
+    display:block;
+}
+
+#hud{
+    position:absolute;
+    top:10px;
+    left:10px;
+    color:white;
+    z-index:20;
+    font-size:17px;
+    text-shadow:2px 2px 5px black;
+}
+
+#buttons{
+    position:absolute;
+    top:10px;
+    right:10px;
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    z-index:25;
+}
+
+.btn{
+    width:85px;
+    height:85px;
+    border:none;
+    border-radius:50%;
+    background:rgba(255,255,255,0.25);
+    color:white;
+    font-size:30px;
+}
+
+#faseTela{
+    position:absolute;
+    top:50%;
+    left:50%;
+    transform:translate(-50%,-50%);
+    color:white;
+    font-size:70px;
+    display:none;
+    z-index:40;
+    text-shadow:3px 3px 10px black;
+}
+
+#menuMorte{
+    position:absolute;
+    top:50%;
+    left:50%;
+    transform:translate(-50%,-50%);
+    background:rgba(0,0,0,0.92);
+    padding:30px;
+    border-radius:20px;
+    text-align:center;
+    display:none;
+    z-index:50;
+    color:white;
+}
+
+#menuMorte button{
+    margin-top:15px;
+    width:220px;
+    padding:15px;
+    border:none;
+    border-radius:10px;
+    font-size:20px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="hud">
+<div>Pontos: <span id="score">0</span></div>
+<div>Recorde: <span id="record">0</span></div>
+<div>Fase: <span id="fase">1</span></div>
+<div>Mísseis: <span id="missil">50</span></div>
+<div>Bombas: <span id="vida">0</span>/10</div>
+<div>Vidas: <span id="vidas">2</span></div>
+<div>Modo Guerra: <span id="modo">7</span></div>
+<div>Modo Invisível: <span id="invisivel">OFF</span></div>
+<div>Clima: <span id="clima">Manhã</span></div>
+</div>
+
+<div id="buttons">
+<button class="btn" id="shootBtn">💥</button>
+<button class="btn" id="warBtn">🛡️</button>
+</div>
+
+<div id="faseTela"></div>
+
+<div id="menuMorte">
+<h1>AVIÃO EXPLODIU!</h1>
+<button id="continuar">Continuar</button><br>
+<button id="reiniciar">Começar Novamente</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+canvas.width = innerWidth;
+canvas.height = innerHeight;
+
+const scoreTxt = document.getElementById("score");
+const recordTxt = document.getElementById("record");
+const faseTxt = document.getElementById("fase");
+const missilTxt = document.getElementById("missil");
+const vidaTxt = document.getElementById("vida");
+const vidasTxt = document.getElementById("vidas");
+const modoTxt = document.getElementById("modo");
+const invisivelTxt = document.getElementById("invisivel");
+const climaTxt = document.getElementById("clima");
+
+let pontos = 0;
+let fase = 1;
+let velocidade = 5;
+
+let vidas = 2;
+let bombasLevadas = 0;
+let misseis = 50;
+let modosGuerra = 7;
+
+let guerraModo = false;
+let invisivel = false;
+
+let blocosDestruidos = 0;
+
+let pausado = false;
+
+let recorde =
+localStorage.getItem("MarioApPRecord") || 0;
+
+recordTxt.innerText = recorde;
+
+const climas = [
+{nome:"Manhã", cor:"#62d9ff"},
+{nome:"Tarde", cor:"#ff9f43"},
+{nome:"Noite", cor:"#08192f"},
+{nome:"Tempestade", cor:"#444"}
+];
+
+let climaAtual = 0;
+
+const aviao = {
+x:120,
+y:300,
+w:120,
+h:55
+};
+
+let alvoY = aviao.y;
+
+const tiros = [];
+const blocos = [];
+const monstros = [];
+const bombas = [];
+const explosoes = [];
+
+canvas.addEventListener("touchmove",(e)=>{
+
+e.preventDefault();
+
+alvoY =
+e.touches[0].clientY - aviao.h/2;
+
+});
+
+canvas.addEventListener("mousemove",(e)=>{
+
+alvoY =
+e.clientY - aviao.h/2;
+
+});
+
+function som(tipo){
+
+const audio =
+new(window.AudioContext ||
+window.webkitAudioContext)();
+
+const osc = audio.createOscillator();
+const gain = audio.createGain();
+
+if(tipo==="bomba"){
+
+osc.type="square";
+
+osc.frequency.setValueAtTime(
+150,
+audio.currentTime
+);
+
+osc.frequency.exponentialRampToValueAtTime(
+40,
+audio.currentTime+0.3
+);
+}
+
+if(tipo==="explosao"){
+
+osc.type="sawtooth";
+
+osc.frequency.setValueAtTime(
+320,
+audio.currentTime
+);
+
+osc.frequency.exponentialRampToValueAtTime(
+50,
+audio.currentTime+0.5
+);
+}
+
+if(tipo==="perdeu"){
+
+osc.type="triangle";
+
+osc.frequency.setValueAtTime(
+200,
+audio.currentTime
+);
+
+osc.frequency.exponentialRampToValueAtTime(
+20,
+audio.currentTime+1
+);
+}
+
+gain.gain.setValueAtTime(
+0.1,
+audio.currentTime
+);
+
+gain.gain.exponentialRampToValueAtTime(
+0.001,
+audio.currentTime+0.7
+);
+
+osc.connect(gain);
+gain.connect(audio.destination);
+
+osc.start();
+osc.stop(audio.currentTime+0.7);
+
+}
+
+function fundo(){
+
+ctx.fillStyle =
+climas[climaAtual].cor;
+
+ctx.fillRect(
+0,0,
+canvas.width,
+canvas.height
+);
+
+if(climas[climaAtual].nome==="Noite"){
+
+ctx.fillStyle="white";
+
+for(let i=0;i<100;i++){
+
+ctx.fillRect(
+Math.random()*canvas.width,
+Math.random()*canvas.height,
+2,2
+);
+}
+}
+
+ctx.save();
+
+ctx.globalAlpha = 0.08;
+
+ctx.fillStyle = "white";
+
+ctx.font = "bold 80px Arial";
+
+ctx.rotate(-0.4);
+
+for(let i=-1;i<8;i++){
+
+ctx.fillText(
+"MarioApP",
+200,
+i*180
+);
+}
+
+ctx.restore();
+}
+
+function moverAviao(){
+
+aviao.y +=
+(alvoY-aviao.y)*0.15;
+
+if(aviao.y<0)
+aviao.y=0;
+
+if(aviao.y>canvas.height-70)
+aviao.y=canvas.height-70;
+
+}
+
+function desenharAviao(){
+
+ctx.globalAlpha =
+invisivel ? 0.35 : 1;
+
+ctx.fillStyle =
+guerraModo ? "#00ff88" : "#ff3b3b";
+
+ctx.beginPath();
+
+ctx.moveTo(aviao.x,aviao.y+28);
+ctx.lineTo(aviao.x+80,aviao.y);
+ctx.lineTo(aviao.x+120,aviao.y+28);
+ctx.lineTo(aviao.x+80,aviao.y+55);
+
+ctx.closePath();
+ctx.fill();
+
+ctx.fillStyle="#ffe600";
+
+ctx.fillRect(
+aviao.x+25,
+aviao.y+5,
+40,
+12
+);
+
+ctx.fillRect(
+aviao.x+25,
+aviao.y+38,
+40,
+12
+);
+
+ctx.fillStyle="#7ad7ff";
+
+ctx.beginPath();
+
+ctx.arc(
+aviao.x+60,
+aviao.y+28,
+10,
+0,
+Math.PI*2
+);
+
+ctx.fill();
+
+ctx.globalAlpha = 1;
+
+if(guerraModo){
+
+ctx.strokeStyle="#00ff88";
+ctx.lineWidth=4;
+
+ctx.beginPath();
+
+ctx.arc(
+aviao.x+60,
+aviao.y+28,
+65,
+0,
+Math.PI*2
+);
+
+ctx.stroke();
+}
+}
+
+function criarBloco(){
+
+blocos.push({
+
+x:canvas.width,
+y:Math.random()*(canvas.height-100),
+w:50+Math.random()*50,
+h:50+Math.random()*50,
+speed:velocidade
+
+});
+}
+
+function desenharBlocos(){
+
+ctx.fillStyle="#666";
+
+blocos.forEach((b,index)=>{
+
+b.x -= b.speed;
+
+ctx.fillRect(
+b.x,b.y,b.w,b.h
+);
+
+if(colisao(aviao,b)){
+
+if(guerraModo || invisivel){
+
+criarExplosao(
+b.x+b.w/2,
+b.y+b.h/2
+);
+
+blocos.splice(index,1);
+
+}else{
+
+perderVida();
+}
+}
+
+if(b.x+b.w<0){
+
+blocos.splice(index,1);
+
+pontos += 10;
+}
+});
+}
+
+function criarMonstro(){
+
+monstros.push({
+
+x:canvas.width+100,
+y:Math.random()*(canvas.height-100),
+r:30,
+speed:velocidade+1,
+timer:0
+
+});
+}
+
+function desenharMonstros(){
+
+monstros.forEach((m,index)=>{
+
+m.x -= m.speed;
+
+ctx.fillStyle="purple";
+
+ctx.beginPath();
+
+ctx.arc(
+m.x,m.y,m.r,
+0,
+Math.PI*2
+);
+
+ctx.fill();
+
+ctx.fillStyle="white";
+
+ctx.beginPath();
+
+ctx.arc(m.x-10,m.y-5,5,0,Math.PI*2);
+ctx.arc(m.x+10,m.y-5,5,0,Math.PI*2);
+
+ctx.fill();
+
+m.timer++;
+
+if(m.timer>70){
+
+bombas.push({
+
+x:m.x,
+y:m.y,
+r:10,
+speed:6
+
+});
+
+som("bomba");
+
+m.timer=0;
+}
+});
+}
+
+function desenharBombas(){
+
+bombas.forEach((b,index)=>{
+
+b.x -= b.speed;
+b.y += 2;
+
+ctx.fillStyle="black";
+
+ctx.beginPath();
+
+ctx.arc(
+b.x,b.y,b.r,
+0,
+Math.PI*2
+);
+
+ctx.fill();
+
+if(
+aviao.x < b.x+b.r &&
+aviao.x+aviao.w > b.x-b.r &&
+aviao.y < b.y+b.r &&
+aviao.y+aviao.h > b.y-b.r
+){
+
+criarExplosao(b.x,b.y);
+
+bombas.splice(index,1);
+
+if(!guerraModo && !invisivel){
+
+bombasLevadas++;
+
+vidaTxt.innerText =
+bombasLevadas;
+
+if(bombasLevadas>=10){
+
+perderVida();
+}
+}
+}
+});
+}
+
+function atirar(){
+
+if(misseis<=0) return;
+
+tiros.push({
+
+x:aviao.x+120,
+y:aviao.y+25,
+w:25,
+h:8
+
+});
+
+misseis--;
+
+missilTxt.innerText = misseis;
+
+}
+
+document.getElementById("shootBtn")
+.onclick = atirar;
+
+document.getElementById("warBtn")
+.onclick = ()=>{
+
+if(modosGuerra<=0) return;
+
+if(guerraModo) return;
+
+modosGuerra--;
+
+modoTxt.innerText = modosGuerra;
+
+guerraModo = true;
+
+setTimeout(()=>{
+
+guerraModo = false;
+
+},10000);
+
+};
+
+function ativarModoInvisivel(){
+
+invisivel = true;
+
+invisivelTxt.innerText = "ON";
+
+setTimeout(()=>{
+
+invisivel = false;
+
+invisivelTxt.innerText = "OFF";
+
+},30000);
+
+}
+
+function criarExplosao(x,y){
+
+som("explosao");
+
+explosoes.push({
+
+x:x,
+y:y,
+raio:10,
+alpha:1
+
+});
+}
+
+function desenharExplosoes(){
+
+explosoes.forEach((e,index)=>{
+
+ctx.beginPath();
+
+ctx.fillStyle=
+"rgba(255,120,0,"+e.alpha+")";
+
+ctx.arc(
+e.x,e.y,e.raio,
+0,
+Math.PI*2
+);
+
+ctx.fill();
+
+e.raio += 5;
+e.alpha -= 0.05;
+
+if(e.alpha<=0){
+
+explosoes.splice(index,1);
+}
+});
+}
+
+function desenharTiros(){
+
+ctx.fillStyle="yellow";
+
+tiros.forEach((t,ti)=>{
+
+t.x += 15;
+
+ctx.fillRect(
+t.x,t.y,t.w,t.h
+);
+
+blocos.forEach((b,bi)=>{
+
+if(colisao(t,b)){
+
+criarExplosao(
+b.x+b.w/2,
+b.y+b.h/2
+);
+
+blocos.splice(bi,1);
+
+tiros.splice(ti,1);
+
+pontos += 50;
+
+blocosDestruidos++;
+
+if(blocosDestruidos>=5){
+
+blocosDestruidos = 0;
+
+ativarModoInvisivel();
+}
+}
+});
+
+monstros.forEach((m,mi)=>{
+
+if(
+t.x < m.x+m.r &&
+t.x+t.w > m.x-m.r &&
+t.y < m.y+m.r &&
+t.y+t.h > m.y-m.r
+){
+
+criarExplosao(m.x,m.y);
+
+monstros.splice(mi,1);
+
+tiros.splice(ti,1);
+
+pontos += 100;
+}
+});
+});
+}
+
+function colisao(a,b){
+
+return(
+
+a.x < b.x+b.w &&
+a.x+a.w > b.x &&
+a.y < b.y+b.h &&
+a.y+a.h > b.y
+
+);
+}
+
+function atualizarFase(){
+
+let novaFase =
+Math.floor(pontos/100)+1;
+
+if(novaFase>fase){
+
+fase = novaFase;
+
+velocidade += 0.5;
+
+climaAtual++;
+
+if(climaAtual>=climas.length){
+
+climaAtual = 0;
+}
+
+misseis = 50;
+
+faseTxt.innerText = fase;
+missilTxt.innerText = misseis;
+
+climaTxt.innerText =
+climas[climaAtual].nome;
+
+document.getElementById("faseTela")
+.innerText = "FASE "+fase;
+
+document.getElementById("faseTela")
+.style.display = "block";
+
+setTimeout(()=>{
+
+document.getElementById("faseTela")
+.style.display = "none";
+
+},2000);
+}
+}
+
+function salvarRecorde(){
+
+if(pontos>recorde){
+
+recorde = pontos;
+
+localStorage.setItem(
+"MarioApPRecord",
+recorde
+);
+
+recordTxt.innerText = recorde;
+}
+}
+
+function atualizarHUD(){
+
+scoreTxt.innerText = pontos;
+
+salvarRecorde();
+
+}
+
+function perderVida(){
+
+if(pausado) return;
+
+som("perdeu");
+
+criarExplosao(
+aviao.x+60,
+aviao.y+28
+);
+
+vidas--;
+
+vidasTxt.innerText = vidas;
+
+pausado = true;
+
+if(vidas<=0){
+
+document.querySelector("#menuMorte h1")
+.innerText = "FIM DE JOGO";
+
+}else{
+
+document.querySelector("#menuMorte h1")
+.innerText = "AVIÃO EXPLODIU!";
+}
+
+document.getElementById("menuMorte")
+.style.display = "block";
+
+if(navigator.vibrate){
+
+navigator.vibrate([300,100,300]);
+}
+}
+
+document.getElementById("continuar")
+.onclick = ()=>{
+
+if(vidas<=0) return;
+
+bombasLevadas = 0;
+
+vidaTxt.innerText = 0;
+
+blocos.length = 0;
+bombas.length = 0;
+monstros.length = 0;
+
+document.getElementById("menuMorte")
+.style.display = "none";
+
+pausado = false;
+
+};
+
+document.getElementById("reiniciar")
+.onclick = ()=>{
+
+location.reload();
+
+};
+
+function loop(){
+
+if(pausado){
+
+requestAnimationFrame(loop);
+return;
+}
+
+fundo();
+
+moverAviao();
+
+desenharAviao();
+
+desenharBlocos();
+
+desenharMonstros();
+
+desenharBombas();
+
+desenharTiros();
+
+desenharExplosoes();
+
+atualizarHUD();
+
+atualizarFase();
+
+requestAnimationFrame(loop);
+
+}
+
+setInterval(()=>{
+
+if(!pausado){
+
+criarBloco();
+}
+
+},900);
+
+setInterval(()=>{
+
+if(!pausado){
+
+criarMonstro();
+}
+
+},1700);
+
+loop();
+
+</script>
+
+</body>
+</html>
